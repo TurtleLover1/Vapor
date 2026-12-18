@@ -1,0 +1,78 @@
+plugins {
+    id 'base'
+}
+
+group = providers.gradleProperty('group').get()
+version = providers.gradleProperty('version').get()
+description = 'Minecraft 1.7.10 Spigot and Forge hybrid server'
+
+base {
+    archivesName = providers.gradleProperty('archives_base_name').get()
+}
+
+def sourceSetupScript = layout.projectDirectory.file('scripts/setup-sources.sh').asFile
+
+tasks.register('setupSources', Exec) {
+    group = 'vapor'
+    description = 'Prepare Spigot, Bukkit, CraftBukkit, Forge, and generated Minecraft sources.'
+    commandLine sourceSetupScript.absolutePath
+}
+
+tasks.register('setupSpigotSources', Exec) {
+    group = 'vapor'
+    description = 'Prepare the pinned Spigot, Bukkit, and CraftBukkit source workspaces.'
+    commandLine sourceSetupScript.absolutePath, '--skip-minecraft'
+}
+
+tasks.register('buildSpigotSources', Exec) {
+    group = 'build'
+    description = 'Build the Spigot API and server source projects.'
+    dependsOn tasks.named('setupSources')
+    workingDir layout.projectDirectory.dir('upstream/spigot')
+    commandLine 'mvn', '--batch-mode', 'clean', 'install'
+}
+
+tasks.register('buildForgeSources', Exec) {
+    group = 'build'
+    description = 'Build the standalone Forge source project (not the combined Vapor server).'
+    dependsOn tasks.named('setupSources')
+    workingDir layout.projectDirectory.dir('upstream/forge')
+    commandLine './gradlew', 'build'
+}
+
+tasks.register('verifySourcePins') {
+    group = 'verification'
+    description = 'Verify that the Spigot and Forge source checkouts match the pinned revisions.'
+    doLast {
+        def sourcePins = [
+            'upstream/spigot': providers.gradleProperty('spigot_revision').get(),
+            'upstream/forge' : providers.gradleProperty('forge_revision').get()
+        ]
+
+        sourcePins.each { sourcePath, expectedRevision ->
+            def process = new ProcessBuilder(
+                'git', '-C', sourcePath, 'rev-parse', 'HEAD'
+            ).directory(rootProject.projectDir).redirectErrorStream(true).start()
+            def actualRevision = process.inputStream.getText('UTF-8').trim()
+            def exitCode = process.waitFor()
+            if (exitCode != 0) {
+                throw new GradleException(
+                    "Could not read the revision for ${sourcePath}: ${actualRevision}"
+                )
+            }
+            if (actualRevision != expectedRevision) {
+                throw new GradleException(
+                    "${sourcePath} is at ${actualRevision}; expected ${expectedRevision}"
+                )
+            }
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifySourcePins')
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('buildSpigotSources'), tasks.named('buildForgeSources')
+}
