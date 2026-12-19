@@ -26,7 +26,7 @@ From the repository root, run:
 ./scripts/setup-sources.sh
 ```
 
-This initializes the pinned upstreams, checks out Spigot's Bukkit and CraftBukkit source modules, applies Spigot's patch sets, and runs ForgeGradle's `setupDecompWorkspace` task to generate Minecraft sources.
+This initializes the pinned upstreams, checks out Spigot's Bukkit and CraftBukkit source modules, applies Spigot's patch sets, and runs ForgeGradle's `setupForge` task to generate Minecraft sources.
 
 To prepare only the Spigot/Bukkit/CraftBukkit sources:
 
@@ -58,7 +58,26 @@ The root project uses group `TurtleLover1.vapor`, version `1.0.0-SNAPSHOT`, and 
 
 ## Status
 
-This repository currently establishes the upstream source layout and source-generation workflow. The Vapor-specific Forge/Bukkit lifecycle bridge, Paper API backports, combined server packaging, and compatibility tests still need to be implemented; this is not yet a runnable hybrid server.
+This repository provides a reproducible source bootstrap and build workflow for the pinned
+Minecraft 1.7.10 Spigot and Forge inputs. It applies the pinned upstream patch sets when
+source workspaces are prepared and verifies source revisions in Gradle `check`.
+
+Vapor's Java bridge is in `src/main/java/TurtleLover1/vapor`. It provides a thread-safe lifecycle
+state and listener registry for Forge and Bukkit integration. Lifecycle patches use
+`// Vapor start - <reason>` and `// Vapor end` markers so downstream patch regeneration and
+review remain traceable.
+
+This remains a source fork rather than a prebuilt hybrid server: a final Forge/Bukkit
+runtime bridge and combined server launcher are not included. Use the upstream build tasks
+to inspect or build the standalone API/server components. No generated upstream files should
+be committed or used as replacements for the patch workflows above.
+
+The initial lifecycle bridge is implemented in `src/main/java/TurtleLover1/vapor`.
+Setup restores and applies:
+
+- the Spigot/CraftBukkit lifecycle patch in `patches/spigot`;
+- the Forge/FML lifecycle patch in `patches/forge`;
+- the MinecraftServer bridge patch in `patches/minecraft`.
 
 ## Research references
 

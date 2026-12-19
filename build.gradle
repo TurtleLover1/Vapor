@@ -1,10 +1,21 @@
 plugins {
     id 'base'
+    id 'java'
 }
 
 group = providers.gradleProperty('group').get()
 version = providers.gradleProperty('version').get()
 description = 'Minecraft 1.7.10 Spigot and Forge hybrid server'
+sourceCompatibility = JavaVersion.VERSION_1_8
+targetCompatibility = JavaVersion.VERSION_1_8
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
 
 base {
     archivesName = providers.gradleProperty('archives_base_name').get()
@@ -40,6 +51,62 @@ tasks.register('buildForgeSources', Exec) {
     commandLine './gradlew', 'build'
 }
 
+tasks.register('verifyWorkspaceLayout') {
+    group = 'verification'
+    description = 'Verify that required upstream and patch-workspace paths are present.'
+    dependsOn tasks.named('verifySourcePins')
+    doLast {
+        def requiredPaths = [
+            'upstream/spigot/Bukkit-Patches',
+            'upstream/spigot/CraftBukkit-Patches',
+            'upstream/forge/src/main/java'
+        ]
+
+        requiredPaths.each { relativePath ->
+            def path = layout.projectDirectory.dir(relativePath).asFile
+            if (!path.exists()) {
+                throw new GradleException(
+                    "Required source workspace is missing: ${relativePath}"
+                )
+            }
+        }
+    }
+}
+
+tasks.register('verifyVaporPatches') {
+    group = 'verification'
+    description = 'Verify Vapor lifecycle patch records and source markers.'
+    doLast {
+        def requiredFiles = [
+            'src/main/java/TurtleLover1/vapor/VaporBridge.java',
+            'patches/spigot/0157-Add-Vapor-lifecycle-bridge.patch',
+            'patches/forge/FMLCommonHandler.java.patch',
+            'patches/minecraft/MinecraftServer.java.patch',
+            'upstream/spigot/CraftBukkit-Patches/0157-Add-Vapor-lifecycle-bridge.patch',
+            'upstream/forge/patches/fml/cpw/mods/fml/common/FMLCommonHandler.java.patch',
+            'upstream/forge/patches/minecraft/net/minecraft/server/MinecraftServer.java.patch'
+        ]
+
+        requiredFiles.each { vaporPath ->
+            def file = layout.projectDirectory.file(vaporPath).asFile
+            if (!file.exists()) {
+                throw new GradleException("Missing Vapor patch or source file: ${vaporPath}")
+            }
+        }
+
+        def markerFiles = [
+            layout.projectDirectory.file('upstream/spigot/Spigot-Server/src/main/java/net/minecraft/server/MinecraftServer.java').asFile,
+            layout.projectDirectory.file('upstream/forge/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java').asFile
+        ]
+
+        markerFiles.each { markerFile ->
+            if (!markerFile.text.contains('// Vapor start -') || !markerFile.text.contains('// Vapor end')) {
+                throw new GradleException("Missing Vapor patch markers in ${markerFile}")
+            }
+        }
+    }
+}
+
 tasks.register('verifySourcePins') {
     group = 'verification'
     description = 'Verify that the Spigot and Forge source checkouts match the pinned revisions.'
@@ -66,11 +133,37 @@ tasks.register('verifySourcePins') {
                 )
             }
         }
+
+        def nestedSourcePins = [
+            'upstream/spigot/Bukkit': providers.gradleProperty('spigot_bukkit_revision').get(),
+            'upstream/spigot/CraftBukkit': providers.gradleProperty('spigot_craftbukkit_revision').get()
+        ]
+
+        nestedSourcePins.each { sourcePath, expectedRevision ->
+            if (!layout.projectDirectory.dir(sourcePath).asFile.exists()) {
+                return
+            }
+            def process = new ProcessBuilder(
+                'git', '-C', sourcePath, 'rev-parse', 'HEAD'
+            ).directory(rootProject.projectDir).redirectErrorStream(true).start()
+            def actualRevision = process.inputStream.getText('UTF-8').trim()
+            def exitCode = process.waitFor()
+            if (exitCode != 0) {
+                throw new GradleException(
+                    "Could not read the revision for ${sourcePath}: ${actualRevision}"
+                )
+            }
+            if (actualRevision != expectedRevision) {
+                throw new GradleException(
+                    "${sourcePath} is at ${actualRevision}; expected ${expectedRevision}"
+                )
+            }
+        }
     }
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('verifySourcePins')
+    dependsOn tasks.named('verifySourcePins'), tasks.named('verifyWorkspaceLayout'), tasks.named('verifyVaporPatches'), tasks.named('test')
 }
 
 tasks.named('assemble') {

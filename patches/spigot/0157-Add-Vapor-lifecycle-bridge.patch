@@ -1,0 +1,81 @@
+From 51e9adc89813ec940fefa35a09d055e2190395c4 Mon Sep 17 00:00:00 2001
+From: Copilot <223556219+Copilot@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 05:06:06 +0000
+Subject: [PATCH] Add Vapor lifecycle bridge
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+diff --git a/src/main/java/net/minecraft/server/MinecraftServer.java b/src/main/java/net/minecraft/server/MinecraftServer.java
+index f682f76f..b5eb42e9 100644
+--- a/src/main/java/net/minecraft/server/MinecraftServer.java
++++ b/src/main/java/net/minecraft/server/MinecraftServer.java
+@@ -387,6 +387,9 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+ 
+     public void stop() throws ExceptionWorldConflict { // CraftBukkit - added throws
+         if (!this.M) {
++            // Vapor start - bridge CraftBukkit shutdown start to the Vapor lifecycle
++            notifyVaporBridge("onStopping", this);
++            // Vapor end
+             i.info("Stopping server");
+             // CraftBukkit start
+             if (this.server != null) {
+@@ -456,6 +459,9 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+     public void run() {
+         try {
+             if (this.init()) {
++                // Vapor start - bridge Minecraft server startup completion to the Vapor lifecycle
++                notifyVaporBridge("onStarted", this);
++                // Vapor end
+                 long i = ar();
+                 long j = 0L;
+ 
+@@ -523,6 +529,9 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+             try {
+                 org.spigotmc.WatchdogThread.doStop();
+                 this.stop();
++                // Vapor start - bridge Minecraft server shutdown completion to the Vapor lifecycle
++                notifyVaporBridge("onStopped", this);
++                // Vapor end
+                 this.isStopped = true;
+             } catch (Throwable throwable1) {
+                 i.error("Exception stopping the server", throwable1);
+@@ -850,6 +859,10 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+                 dedicatedserver.k((String) options.valueOf("world"));
+             }
+ 
++            // Vapor start - bridge CraftBukkit and Minecraft startup to the Vapor lifecycle
++            notifyVaporBridge("onBukkitLoading", dedicatedserver);
++            notifyVaporBridge("onStarting", dedicatedserver);
++            // Vapor end
+             dedicatedserver.primaryThread.start();
+             // Runtime.getRuntime().addShutdownHook(new ThreadShutdown("Server Shutdown Thread", dedicatedserver));
+             // CraftBukkit end
+@@ -1393,6 +1406,25 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+         return i;
+     }
+ 
++    // Vapor start - optional reflection bridge keeps standalone Spigot builds independent
++    private static void notifyVaporBridge(String methodName, Object server) {
++        try {
++            Class<?> bridgeClass = Class.forName("TurtleLover1.vapor.VaporBridge");
++            java.lang.reflect.Method getInstance = bridgeClass.getMethod("getInstance");
++            Object bridge = getInstance.invoke(null);
++            java.lang.reflect.Method lifecycleMethod = bridgeClass.getMethod(methodName, Object.class);
++            lifecycleMethod.invoke(bridge, server);
++        } catch (ClassNotFoundException ignored) {
++            // Vapor is not part of this standalone Spigot runtime.
++        } catch (java.lang.reflect.InvocationTargetException e) {
++            Throwable cause = e.getCause() == null ? e : e.getCause();
++            throw new RuntimeException("Vapor lifecycle bridge failed at " + methodName, cause);
++        } catch (ReflectiveOperationException e) {
++            throw new RuntimeException("Vapor lifecycle bridge is incompatible at " + methodName, e);
++        }
++    }
++    // Vapor end
++
+     public static PlayerList a(MinecraftServer minecraftserver) {
+         return minecraftserver.u;
+     }
+-- 
+2.56.0
+

@@ -1,0 +1,77 @@
+diff --git a/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java b/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java
+index b770baf44..a15a80a42 100644
+--- a/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java
++++ b/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java
+@@ -286,6 +286,9 @@ public class FMLCommonHandler
+ 
+     public void handleServerStopping()
+     {
++        // Vapor start - bridge Forge shutdown start to the Vapor lifecycle
++        notifyVaporBridge("onStopping", getMinecraftServerInstance());
++        // Vapor end
+         Loader.instance().serverStopping();
+     }
+ 
+@@ -310,12 +313,18 @@ public class FMLCommonHandler
+ 
+     public void onServerStart(MinecraftServer dedicatedServer)
+     {
++        // Vapor start - bridge Forge server loading to the Vapor lifecycle
++        notifyVaporBridge("onForgeLoading", dedicatedServer);
++        // Vapor end
+         FMLServerHandler.instance();
+         sidedDelegate.beginServerLoading(dedicatedServer);
+     }
+ 
+     public void onServerStarted()
+     {
++        // Vapor start - bridge Forge server startup completion to the Vapor lifecycle
++        notifyVaporBridge("onStarted", getMinecraftServerInstance());
++        // Vapor end
+         sidedDelegate.finishServerLoading();
+     }
+ 
+@@ -478,6 +487,9 @@ public class FMLCommonHandler
+ 
+     public void handleServerStopped()
+     {
++        // Vapor start - bridge Forge shutdown completion to the Vapor lifecycle
++        notifyVaporBridge("onStopped", getMinecraftServerInstance());
++        // Vapor end
+         sidedDelegate.serverStopped();
+         MinecraftServer server = getMinecraftServerInstance();
+         Loader.instance().serverStopped();
+@@ -494,6 +506,33 @@ public class FMLCommonHandler
+         }
+     }
+ 
++    // Vapor start - optional reflection bridge keeps standalone Forge builds independent
++    private static void notifyVaporBridge(String methodName, Object server)
++    {
++        try
++        {
++            Class<?> bridgeClass = Class.forName("TurtleLover1.vapor.VaporBridge");
++            java.lang.reflect.Method getInstance = bridgeClass.getMethod("getInstance");
++            Object bridge = getInstance.invoke(null);
++            java.lang.reflect.Method lifecycleMethod = bridgeClass.getMethod(methodName, Object.class);
++            lifecycleMethod.invoke(bridge, server);
++        }
++        catch (ClassNotFoundException ignored)
++        {
++            // Vapor is not part of this standalone Forge runtime.
++        }
++        catch (java.lang.reflect.InvocationTargetException e)
++        {
++            Throwable cause = e.getCause() == null ? e : e.getCause();
++            throw new RuntimeException("Vapor lifecycle bridge failed at " + methodName, cause);
++        }
++        catch (ReflectiveOperationException e)
++        {
++            throw new RuntimeException("Vapor lifecycle bridge is incompatible at " + methodName, e);
++        }
++    }
++    // Vapor end
++
+     public String getModName()
+     {
+         List<String> modNames = Lists.newArrayListWithExpectedSize(3);
