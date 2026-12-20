@@ -1,0 +1,21 @@
+diff --git a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftTask.java b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftTask.java
+index 220e39ab..619c6b1d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftTask.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftTask.java
+@@ -1,7 +1,6 @@
+ package org.bukkit.craftbukkit.scheduler;
+ 
+ import org.bukkit.Bukkit;
+-import org.bukkit.craftbukkit.SpigotTimings; // Spigot
+ import org.spigotmc.CustomTimingsHandler; // Spigot
+ import org.bukkit.plugin.Plugin;
+ import org.bukkit.scheduler.BukkitTask;
+@@ -47,7 +46,7 @@ public class CraftTask implements BukkitTask, Runnable { // Spigot
+         this.id = id;
+         this.period = period;
+         this.timingName = timingName == null && task == null ? "Unknown" : timingName;
+-        timings = this.isSync() ? SpigotTimings.getPluginTaskTimings(this, period) : null;
++        timings = this.isSync() ? PluginTaskTimings.getPluginTaskTimings(this, period) : null;
+     }
+ 
+     CraftTask(final Plugin plugin, final Runnable task, final int id, final long period) {

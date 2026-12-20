@@ -1,0 +1,25 @@
+diff --git a/fml/src/main/java/cpw/mods/fml/common/eventhandler/EventBus.java b/fml/src/main/java/cpw/mods/fml/common/eventhandler/EventBus.java
+index 49bcf0d5e..f4601fdce 100644
+--- a/fml/src/main/java/cpw/mods/fml/common/eventhandler/EventBus.java
++++ b/fml/src/main/java/cpw/mods/fml/common/eventhandler/EventBus.java
+@@ -43,13 +43,19 @@ public class EventBus implements IEventExceptionHandler
+     }
+ 
+     public void register(Object target)
++    {
++        register(target, Loader.instance().activeModContainer());
++    }
++
++    // Vapor start - allow the server's built-in plugin bridge to supply its owner
++    public void register(Object target, ModContainer activeModContainer)
++    // Vapor end
+     {
+         if (listeners.containsKey(target))
+         {
+             return;
+         }
+ 
+-        ModContainer activeModContainer = Loader.instance().activeModContainer();
+         if (activeModContainer == null)
+         {
+             FMLLog.log(Level.ERROR, new Throwable(), "Unable to determine registrant mod for %s. This is a critical error and should be impossible", target);

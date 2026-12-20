@@ -1,11 +1,10 @@
 plugins {
-    id 'base'
     id 'java'
 }
 
 group = providers.gradleProperty('group').get()
 version = providers.gradleProperty('version').get()
-description = 'Minecraft 1.7.10 Spigot and Forge hybrid server'
+description = 'Forge and Paper source integration for Minecraft 1.7.10'
 sourceCompatibility = JavaVersion.VERSION_1_8
 targetCompatibility = JavaVersion.VERSION_1_8
 
@@ -21,151 +20,169 @@ base {
     archivesName = providers.gradleProperty('archives_base_name').get()
 }
 
-def sourceSetupScript = layout.projectDirectory.file('scripts/setup-sources.sh').asFile
+def windows = System.getProperty('os.name').startsWith('Windows')
+def forge = file('upstream/forge')
+def paper = file('upstream/paper')
+def sourcesScript = file('scripts/source-workspaces.sh')
 
-tasks.register('setupSources', Exec) {
-    group = 'vapor'
-    description = 'Prepare Spigot, Bukkit, CraftBukkit, Forge, and generated Minecraft sources.'
-    commandLine sourceSetupScript.absolutePath
-}
-
-tasks.register('setupSpigotSources', Exec) {
-    group = 'vapor'
-    description = 'Prepare the pinned Spigot, Bukkit, and CraftBukkit source workspaces.'
-    commandLine sourceSetupScript.absolutePath, '--skip-minecraft'
-}
-
-tasks.register('buildSpigotSources', Exec) {
-    group = 'build'
-    description = 'Build the Spigot API and server source projects.'
-    dependsOn tasks.named('setupSources')
-    workingDir layout.projectDirectory.dir('upstream/spigot')
-    commandLine 'mvn', '--batch-mode', 'clean', 'install'
-}
-
-tasks.register('buildForgeSources', Exec) {
-    group = 'build'
-    description = 'Build the standalone Forge source project (not the combined Vapor server).'
-    dependsOn tasks.named('setupSources')
-    workingDir layout.projectDirectory.dir('upstream/forge')
-    commandLine './gradlew', 'build'
-}
-
-tasks.register('verifyWorkspaceLayout') {
-    group = 'verification'
-    description = 'Verify that required upstream and patch-workspace paths are present.'
-    dependsOn tasks.named('verifySourcePins')
-    doLast {
-        def requiredPaths = [
-            'upstream/spigot/Bukkit-Patches',
-            'upstream/spigot/CraftBukkit-Patches',
-            'upstream/forge/src/main/java'
-        ]
-
-        requiredPaths.each { relativePath ->
-            def path = layout.projectDirectory.dir(relativePath).asFile
-            if (!path.exists()) {
-                throw new GradleException(
-                    "Required source workspace is missing: ${relativePath}"
-                )
-            }
-        }
+def runSources = { String operation ->
+    def bash = 'bash'
+    if (windows) {
+        def gitExecPath = providers.exec {
+            commandLine 'git', '--exec-path'
+        }.standardOutput.asText.get().trim()
+        bash = new File(new File(gitExecPath).parentFile.parentFile.parentFile, 'bin/bash.exe').absolutePath
+    }
+    exec {
+        commandLine bash, sourcesScript.absolutePath, operation
     }
 }
 
-tasks.register('verifyVaporPatches') {
-    group = 'verification'
-    description = 'Verify Vapor lifecycle patch records and source markers.'
-    doLast {
-        def requiredFiles = [
-            'src/main/java/TurtleLover1/vapor/VaporBridge.java',
-            'patches/spigot/0157-Add-Vapor-lifecycle-bridge.patch',
-            'patches/forge/FMLCommonHandler.java.patch',
-            'patches/minecraft/MinecraftServer.java.patch',
-            'upstream/spigot/CraftBukkit-Patches/0157-Add-Vapor-lifecycle-bridge.patch',
-            'upstream/forge/patches/fml/cpw/mods/fml/common/FMLCommonHandler.java.patch',
-            'upstream/forge/patches/minecraft/net/minecraft/server/MinecraftServer.java.patch'
-        ]
+def requireJdk8 = {
+    if (JavaVersion.current() != JavaVersion.VERSION_1_8) {
+        throw new GradleException('Set JAVA_HOME to a JDK 8 installation to build the legacy sources.')
+    }
+}
 
-        requiredFiles.each { vaporPath ->
-            def file = layout.projectDirectory.file(vaporPath).asFile
-            if (!file.exists()) {
-                throw new GradleException("Missing Vapor patch or source file: ${vaporPath}")
-            }
-        }
+def runForge = { List<String> arguments ->
+    requireJdk8()
+    exec {
+        workingDir forge
+        environment 'BUILD_NUMBER', providers.gradleProperty('forge_version').get().tokenize('.').last()
+        commandLine ((windows ? ['cmd.exe', '/d', '/c', 'gradlew.bat'] : ['./gradlew']) +
+            arguments + ['-x', 'getAssets'])
+    }
+}
 
-        def markerFiles = [
-            layout.projectDirectory.file('upstream/spigot/Spigot-Server/src/main/java/net/minecraft/server/MinecraftServer.java').asFile,
-            layout.projectDirectory.file('upstream/forge/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java').asFile
-        ]
-
-        markerFiles.each { markerFile ->
-            if (!markerFile.text.contains('// Vapor start -') || !markerFile.text.contains('// Vapor end')) {
-                throw new GradleException("Missing Vapor patch markers in ${markerFile}")
-            }
-        }
+def installMavenProject = { File directory ->
+    requireJdk8()
+    exec {
+        workingDir directory
+        commandLine ((windows ? ['cmd.exe', '/d', '/c', 'mvn'] : ['mvn']) + ['--batch-mode', '--no-transfer-progress', 'install'])
     }
 }
 
 tasks.register('verifySourcePins') {
     group = 'verification'
-    description = 'Verify that the Spigot and Forge source checkouts match the pinned revisions.'
+    description = 'Initialize and verify the pinned Paper and Forge checkouts.'
     doLast {
-        def sourcePins = [
-            'upstream/spigot': providers.gradleProperty('spigot_revision').get(),
-            'upstream/forge' : providers.gradleProperty('forge_revision').get()
-        ]
+        runSources('init')
+    }
+}
 
-        sourcePins.each { sourcePath, expectedRevision ->
-            def process = new ProcessBuilder(
-                'git', '-C', sourcePath, 'rev-parse', 'HEAD'
-            ).directory(rootProject.projectDir).redirectErrorStream(true).start()
-            def actualRevision = process.inputStream.getText('UTF-8').trim()
-            def exitCode = process.waitFor()
-            if (exitCode != 0) {
-                throw new GradleException(
-                    "Could not read the revision for ${sourcePath}: ${actualRevision}"
-                )
+tasks.register('setupPaperSources') {
+    group = 'vapor'
+    description = 'Apply the Paper patch stack and Vapor patches in upstream/paper.'
+    dependsOn tasks.named('verifySourcePins')
+    doLast {
+        runSources('paper')
+    }
+}
+
+tasks.register('applyForgePatches') {
+    group = 'vapor'
+    description = 'Apply Vapor source and Minecraft patch changes to the Forge checkout.'
+    dependsOn tasks.named('verifySourcePins')
+    doLast {
+        runSources('forge')
+    }
+}
+
+tasks.register('setupForgeSources') {
+    group = 'vapor'
+    description = 'Decompile Minecraft and apply the Forge patch stack with ForgeGradle.'
+    dependsOn tasks.named('applyForgePatches')
+    doLast {
+        runForge(['setupForge', '-x', 'eclipse', '-x', 'copyAssets'])
+    }
+}
+
+tasks.register('setupSources') {
+    group = 'vapor'
+    description = 'Prepare the editable upstream Forge and Paper source workspaces.'
+    dependsOn tasks.named('setupForgeSources'), tasks.named('setupPaperSources')
+}
+
+tasks.register('buildForgeSources') {
+    group = 'build'
+    description = 'Build the patched Forge universal jar.'
+    dependsOn tasks.named('setupForgeSources')
+    doLast {
+        runForge(['packageUniversal', '-x', 'createChangelog'])
+    }
+}
+
+tasks.register('installPaperRemapper') {
+    group = 'build'
+    description = 'Build the OverMapped Maven plugin from its pinned release source.'
+    doLast {
+        def overmapped = layout.buildDirectory.dir('overmapped').get().asFile
+        def revision = 'da90bdcd8dec91e4994f462f21a65c8f1b3f2735'
+        overmapped.mkdirs()
+        if (!new File(overmapped, 'pom.xml').isFile()) {
+            exec {
+                workingDir overmapped
+                commandLine 'git', 'init', '--quiet'
             }
-            if (actualRevision != expectedRevision) {
-                throw new GradleException(
-                    "${sourcePath} is at ${actualRevision}; expected ${expectedRevision}"
-                )
+            exec {
+                workingDir overmapped
+                commandLine 'git', 'fetch', '--depth', '1', 'https://github.com/Wolvereness/OverMapped.git', revision
+            }
+            exec {
+                workingDir overmapped
+                commandLine 'git', 'checkout', '--detach', revision
             }
         }
+        installMavenProject(overmapped)
+    }
+}
 
-        def nestedSourcePins = [
-            'upstream/spigot/Bukkit': providers.gradleProperty('spigot_bukkit_revision').get(),
-            'upstream/spigot/CraftBukkit': providers.gradleProperty('spigot_craftbukkit_revision').get()
-        ]
+tasks.register('buildPaperSources') {
+    group = 'build'
+    description = 'Build the patched standalone Paper modules with Maven.'
+    dependsOn tasks.named('setupPaperSources'), tasks.named('installPaperRemapper')
+    doLast {
+        installMavenProject(paper)
+    }
+}
 
-        nestedSourcePins.each { sourcePath, expectedRevision ->
-            if (!layout.projectDirectory.dir(sourcePath).asFile.exists()) {
-                return
-            }
-            def process = new ProcessBuilder(
-                'git', '-C', sourcePath, 'rev-parse', 'HEAD'
-            ).directory(rootProject.projectDir).redirectErrorStream(true).start()
-            def actualRevision = process.inputStream.getText('UTF-8').trim()
-            def exitCode = process.waitFor()
-            if (exitCode != 0) {
-                throw new GradleException(
-                    "Could not read the revision for ${sourcePath}: ${actualRevision}"
-                )
-            }
-            if (actualRevision != expectedRevision) {
-                throw new GradleException(
-                    "${sourcePath} is at ${actualRevision}; expected ${expectedRevision}"
-                )
-            }
+tasks.register('rebuildPaperPatches') {
+    group = 'vapor'
+    description = 'Export changes from the generated Paper API and server repositories.'
+    dependsOn tasks.named('verifySourcePins')
+    doLast {
+        runSources('export-paper')
+    }
+}
+
+tasks.register('rebuildForgePatches') {
+    group = 'vapor'
+    description = 'Export changes to Forge and FML source files.'
+    dependsOn tasks.named('verifySourcePins')
+    doLast {
+        runSources('export-forge')
+    }
+}
+
+tasks.register('rebuildMinecraftPatches') {
+    group = 'vapor'
+    description = 'Regenerate native ForgeGradle Minecraft patches and export their changes.'
+    dependsOn tasks.named('verifySourcePins')
+    doLast {
+        if (!file('upstream/forge/eclipse/Forge/src/main/java/net/minecraft/server/MinecraftServer.java').isFile()) {
+            throw new GradleException('Run setupForgeSources before regenerating Minecraft patches.')
         }
+        runForge(['genPatches'])
+        runSources('export-minecraft')
     }
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('verifySourcePins'), tasks.named('verifyWorkspaceLayout'), tasks.named('verifyVaporPatches'), tasks.named('test')
+    dependsOn tasks.named('verifySourcePins')
 }
 
 tasks.named('assemble') {
-    dependsOn tasks.named('buildSpigotSources'), tasks.named('buildForgeSources')
+    dependsOn tasks.named('buildForgeSources'), tasks.named('buildPaperSources')
 }
+
+apply from: 'gradle/vapor-server.gradle'

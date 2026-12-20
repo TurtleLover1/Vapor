@@ -1,0 +1,262 @@
+diff --git a/src/main/java/net/minecraftforge/vapor/VaporPlatform.java b/src/main/java/net/minecraftforge/vapor/VaporPlatform.java
+new file mode 100644
+index 000000000..8c73670ca
+--- /dev/null
++++ b/src/main/java/net/minecraftforge/vapor/VaporPlatform.java
+@@ -0,0 +1,256 @@
++package net.minecraftforge.vapor;
++
++import java.io.File;
++import java.nio.charset.Charset;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Comparator;
++import java.util.List;
++import java.util.UUID;
++import net.minecraft.block.Block;
++import net.minecraft.command.CommandBase;
++import net.minecraft.command.ICommandSender;
++import net.minecraft.command.ServerCommandManager;
++import net.minecraft.entity.player.EntityPlayerMP;
++import net.minecraft.server.dedicated.DedicatedServer;
++import net.minecraft.util.ChatComponentText;
++import net.minecraft.util.ChunkCoordinates;
++import net.minecraft.world.WorldServer;
++import net.minecraft.world.WorldSettings;
++import net.minecraft.world.chunk.storage.AnvilChunkLoader;
++import net.minecraft.world.gen.ChunkProviderServer;
++import net.minecraftforge.common.DimensionManager;
++
++/** Minecraft calls are compiled and reobfuscated by ForgeGradle. */
++public final class VaporPlatform {
++    private final DedicatedServer server;
++
++    public VaporPlatform(Object server) {
++        this.server = (DedicatedServer) server;
++    }
++
++    public int tick() { return server.getTickCounter(); }
++    public int maxPlayers() { return server.getMaxPlayers(); }
++    public int port() { return server.getServerPort(); }
++    public String ip() { return server.getServerHostname(); }
++    public String motd() { return server.getMOTD(); }
++    public String levelName() { return server.getFolderName(); }
++    public boolean onlineMode() { return server.isServerInOnlineMode(); }
++    public boolean allowNether() { return server.getAllowNether(); }
++    public boolean allowFlight() { return server.getBooleanProperty("allow-flight", false); }
++    public boolean hardcore() { return server.isHardcore(); }
++    public int viewDistance() { return server.getConfigurationManager().getViewDistance(); }
++    public int gameMode() { return server.getGameType().getID(); }
++    public int spawnRadius() { return server.getSpawnProtectionSize(); }
++    public boolean generateStructures() { return server.getBooleanProperty("generate-structures", true); }
++    public String levelType() { return server.getStringProperty("level-type", "DEFAULT"); }
++    public int idleTimeout() { return server.func_143007_ar(); }
++    public void idleTimeout(int minutes) { server.func_143006_e(minutes); }
++    public boolean whitelist() { return server.getConfigurationManager().isWhiteListEnabled(); }
++    public void whitelist(boolean enabled) { server.getConfigurationManager().setWhiteListEnabled(enabled); }
++    public void savePlayers() { server.getConfigurationManager().saveAllPlayerData(); }
++    public void shutdown() { server.initiateShutdown(); }
++
++    public List<WorldView> worlds() {
++        List<WorldView> worlds = new ArrayList<WorldView>();
++        for (WorldServer world : DimensionManager.getWorlds()) {
++            worlds.add(new WorldView(world));
++        }
++        Collections.sort(worlds, new Comparator<WorldView>() {
++            public int compare(WorldView left, WorldView right) {
++                int rank = Integer.compare(worldRank(left.dimension()), worldRank(right.dimension()));
++                return rank == 0 ? Integer.compare(left.dimension(), right.dimension()) : rank;
++            }
++        });
++        return worlds;
++    }
++
++    private static int worldRank(int dimension) {
++        switch (dimension) {
++            case 0: return 0;
++            case -1: return 1;
++            case 1: return 2;
++            default: return 3;
++        }
++    }
++
++    public List<PlayerView> players() {
++        List<PlayerView> players = new ArrayList<PlayerView>();
++        for (Object item : server.getConfigurationManager().playerEntityList) {
++            players.add(new PlayerView((EntityPlayerMP) item));
++        }
++        return players;
++    }
++
++    public PlayerView player(Object player) {
++        return player instanceof EntityPlayerMP ? new PlayerView((EntityPlayerMP) player) : null;
++    }
++
++    public WorldView world(Object world) {
++        return world instanceof WorldServer ? new WorldView((WorldServer) world) : null;
++    }
++
++    public boolean execute(String command, Sender sender) {
++        return server.getCommandManager().executeCommand(sender == null ? server : sender.handle, command) > 0;
++    }
++
++    public void registerCommand(final String label, final PluginCommand command) {
++        ServerCommandManager commands = (ServerCommandManager) server.getCommandManager();
++        if (commands.getCommands().containsKey(label)) {
++            return;
++        }
++        commands.registerCommand(new CommandBase() {
++            public String getCommandName() { return label; }
++            public String getCommandUsage(ICommandSender sender) { return "/" + label; }
++            public boolean canCommandSenderUseCommand(ICommandSender sender) {
++                return true; // The Paper command and tab completion paths check Bukkit permissions.
++            }
++            public void processCommand(ICommandSender sender, String[] args) {
++                command.execute(new Sender(sender), label, args);
++            }
++            public List<String> addTabCompletionOptions(ICommandSender sender, String[] args) {
++                return command.complete(new Sender(sender), label, args);
++            }
++        });
++    }
++
++    public interface PluginCommand {
++        void execute(Sender sender, String label, String[] arguments);
++        List<String> complete(Sender sender, String label, String[] arguments);
++    }
++
++    public static final class Sender {
++        private final ICommandSender handle;
++
++        private Sender(ICommandSender handle) {
++            this.handle = handle;
++        }
++
++        public String name() { return handle.getCommandSenderName(); }
++        public boolean console() { return handle instanceof DedicatedServer; }
++        public boolean operator() { return handle.canCommandSenderUseCommand(4, ""); }
++        public void message(String message) { handle.addChatMessage(new ChatComponentText(message)); }
++        public PlayerView player() {
++            return handle instanceof EntityPlayerMP ? new PlayerView((EntityPlayerMP) handle) : null;
++        }
++    }
++
++    public static final class WorldView {
++        private final WorldServer world;
++
++        WorldView(WorldServer world) {
++            this.world = world;
++        }
++
++        public int dimension() { return world.provider.dimensionId; }
++        public long seed() { return world.getSeed(); }
++        public long time() { return world.getWorldTime(); }
++        public void time(long time) { world.setWorldTime(time); }
++        public long totalTime() { return world.getTotalWorldTime(); }
++        public int height() { return world.getHeight(); }
++        public int highestBlock(int x, int z) { return world.getHeightValue(x, z); }
++        public boolean storm() { return world.isRaining(); }
++        public boolean thunder() { return world.isThundering(); }
++        public void storm(boolean value) { world.getWorldInfo().setRaining(value); }
++        public void thunder(boolean value) { world.getWorldInfo().setThundering(value); }
++
++        public boolean chunkLoaded(int x, int z) {
++            return world.theChunkProviderServer.chunkExists(x, z);
++        }
++
++        public boolean loadChunk(int x, int z, boolean generate) {
++            ChunkProviderServer provider = world.theChunkProviderServer;
++            if (!generate && !chunkLoaded(x, z)) {
++                if (!(provider.currentChunkLoader instanceof AnvilChunkLoader)
++                    || !((AnvilChunkLoader) provider.currentChunkLoader).chunkExists(world, x, z)) {
++                    return false;
++                }
++            }
++            return provider.loadChunk(x, z) != null;
++        }
++
++        public void loadChunkAsync(int x, int z, Runnable ready) {
++            world.theChunkProviderServer.loadChunk(x, z, ready);
++        }
++
++        public int blockId(int x, int y, int z) { return Block.getIdFromBlock(world.getBlock(x, y, z)); }
++        public byte blockData(int x, int y, int z) { return (byte) world.getBlockMetadata(x, y, z); }
++        public byte blockLight(int x, int y, int z) { return (byte) world.getBlockLightValue(x, y, z); }
++        public boolean liquid(int x, int y, int z) { return world.getBlock(x, y, z).getMaterial().isLiquid(); }
++
++        public boolean setBlock(int x, int y, int z, int id, byte data, boolean physics) {
++            Block block = Block.getBlockById(id);
++            return block != null && world.setBlock(x, y, z, block, data & 15, physics ? 3 : 2);
++        }
++
++        public void setBlockData(int x, int y, int z, byte data, boolean physics) {
++            world.setBlockMetadataWithNotify(x, y, z, data & 15, physics ? 3 : 2);
++        }
++
++        public File directory() {
++            File root = world.getSaveHandler().getWorldDirectory();
++            String relative = world.provider.getSaveFolder();
++            return relative == null ? root : new File(root, relative);
++        }
++
++        public String name() {
++            String name = world.getWorldInfo().getWorldName();
++            switch (dimension()) {
++                case 0: return name;
++                case -1: return name + "_nether";
++                case 1: return name + "_the_end";
++                default: return name + "_dim" + dimension();
++            }
++        }
++
++        public UUID id() {
++            return UUID.nameUUIDFromBytes((name() + ":" + seed() + ":" + dimension())
++                .getBytes(Charset.forName("UTF-8")));
++        }
++
++        public int[] spawn() {
++            ChunkCoordinates spawn = world.getSpawnPoint();
++            return new int[] {spawn.posX, spawn.posY, spawn.posZ};
++        }
++    }
++
++    public static final class PlayerView {
++        private final EntityPlayerMP player;
++
++        PlayerView(EntityPlayerMP player) {
++            this.player = player;
++        }
++
++        public UUID id() { return player.getUniqueID(); }
++        public String name() { return player.getCommandSenderName(); }
++        public WorldView world() { return new WorldView((WorldServer) player.worldObj); }
++        public Sender sender() { return new Sender(player); }
++        public float health() { return player.getHealth(); }
++        public float maxHealth() { return player.getMaxHealth(); }
++        public void health(float health) { player.setHealth(health); }
++        public int gameMode() { return player.theItemInWorldManager.getGameType().getID(); }
++        public void gameMode(int id) { player.setGameType(WorldSettings.GameType.getByID(id)); }
++        public void kick(String reason) { player.playerNetServerHandler.kickPlayerFromServer(reason); }
++        public boolean dead() { return player.isDead; }
++        public boolean operator() {
++            return player.mcServer.getConfigurationManager().func_152596_g(player.getGameProfile());
++        }
++        public void operator(boolean enabled) {
++            if (enabled) {
++                player.mcServer.getConfigurationManager().func_152605_a(player.getGameProfile());
++            } else {
++                player.mcServer.getConfigurationManager().func_152610_b(player.getGameProfile());
++            }
++        }
++        public int dimension() { return player.dimension; }
++        public java.net.SocketAddress address() { return player.playerNetServerHandler.netManager.getSocketAddress(); }
++        public double[] position() {
++            return new double[] {player.posX, player.posY, player.posZ, player.rotationYaw, player.rotationPitch};
++        }
++
++        public void relocate(double x, double y, double z, float yaw, float pitch) {
++            player.playerNetServerHandler.setPlayerLocation(x, y, z, yaw, pitch);
++        }
++    }
++
++}

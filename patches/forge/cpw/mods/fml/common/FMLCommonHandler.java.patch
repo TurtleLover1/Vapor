@@ -1,0 +1,74 @@
+diff --git a/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java b/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java
+index b770baf44..aaf43c365 100644
+--- a/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java
++++ b/fml/src/main/java/cpw/mods/fml/common/FMLCommonHandler.java
+@@ -275,6 +275,9 @@ public class FMLCommonHandler
+ 
+     public boolean handleServerStarting(MinecraftServer server)
+     {
++        // Vapor start - publish the server lifecycle transition
++        notifyVaporBridge("onStarting", server);
++        // Vapor end
+         return Loader.instance().serverStarting(server);
+     }
+ 
+@@ -282,10 +285,16 @@ public class FMLCommonHandler
+     {
+         Loader.instance().serverStarted();
+         sidedDelegate.allowLogins();
++        // Vapor start - start the plugin runtime after Forge finishes starting
++        notifyVaporBridge("onStarted", getMinecraftServerInstance());
++        // Vapor end
+     }
+ 
+     public void handleServerStopping()
+     {
++        // Vapor start - publish the server lifecycle transition
++        notifyVaporBridge("onStopping", getMinecraftServerInstance());
++        // Vapor end
+         Loader.instance().serverStopping();
+     }
+ 
+@@ -310,6 +319,9 @@ public class FMLCommonHandler
+ 
+     public void onServerStart(MinecraftServer dedicatedServer)
+     {
++        // Vapor start - publish the server lifecycle transition
++        notifyVaporBridge("onForgeLoading", dedicatedServer);
++        // Vapor end
+         FMLServerHandler.instance();
+         sidedDelegate.beginServerLoading(dedicatedServer);
+     }
+@@ -481,6 +493,9 @@ public class FMLCommonHandler
+         sidedDelegate.serverStopped();
+         MinecraftServer server = getMinecraftServerInstance();
+         Loader.instance().serverStopped();
++        // Vapor start - publish the server lifecycle transition
++        notifyVaporBridge("onStopped", server);
++        // Vapor end
+         // FORCE the internal server to stop: hello optifine workaround!
+         if (server!=null) ObfuscationReflectionHelper.setPrivateValue(MinecraftServer.class, server, false, "field_71316"+"_v", "u", "serverStopped");
+ 
+@@ -494,6 +509,22 @@ public class FMLCommonHandler
+         }
+     }
+ 
++    // Vapor start - allow independent upstream builds
++    public static void notifyVaporBridge(String methodName, Object server) {
++        try {
++            Class<?> type = Class.forName("TurtleLover1.vapor.VaporBridge");
++            Object bridge = type.getMethod("getInstance").invoke(null);
++            type.getMethod(methodName, Object.class).invoke(bridge, server);
++        } catch (ClassNotFoundException ignored) {
++            // Standalone builds do not carry the Vapor bridge.
++        } catch (java.lang.reflect.InvocationTargetException e) {
++            throw new IllegalStateException("Vapor lifecycle failed at " + methodName, e.getCause());
++        } catch (ReflectiveOperationException e) {
++            throw new IllegalStateException("Vapor lifecycle is incompatible at " + methodName, e);
++        }
++    }
++    // Vapor end
++
+     public String getModName()
+     {
+         List<String> modNames = Lists.newArrayListWithExpectedSize(3);

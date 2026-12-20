@@ -1,0 +1,146 @@
+import java.security.MessageDigest
+import java.util.jar.JarFile
+
+def minecraftVersion = providers.gradleProperty('minecraft_version').get()
+def forgeVersion = providers.gradleProperty('forge_version').get()
+def forgeJar = file("upstream/forge/build/distributions/forge-${minecraftVersion}-${forgeVersion}-universal.jar")
+def serverDirectory = layout.buildDirectory.dir('distributions/vapor')
+def embeddedRuntime = layout.buildDirectory.dir('vapor/embedded-runtime')
+def vanillaName = "minecraft_server.${minecraftVersion}.jar"
+def vanillaSha1 = '952438ac4e01b4d115c5fc38f891710c4941df29'
+def paperApi = file('upstream/paper/PaperSpigot-API/target/paperspigot-api-1.7.10-R0.1-SNAPSHOT.jar')
+def paperServerClasses = file('upstream/paper/PaperSpigot-Server/target/classes')
+
+sourceSets {
+    paperRuntime {
+        compileClasspath += sourceSets.main.output + files(paperApi, paperServerClasses,
+            'upstream/forge/eclipse/Forge/build/classes/main')
+    }
+}
+
+tasks.named('compilePaperRuntimeJava') {
+    dependsOn tasks.named('buildForgeSources'), tasks.named('buildPaperSources')
+}
+
+repositories {
+    maven {
+        url = uri('https://libraries.minecraft.net/')
+        content {
+            includeGroup('net.minecraft')
+            includeGroup('lzma')
+        }
+        metadataSources {
+            mavenPom()
+            artifact()
+        }
+    }
+    maven {
+        url = uri('https://maven.minecraftforge.net/')
+        metadataSources {
+            mavenPom()
+            artifact()
+        }
+    }
+}
+
+def forgeClassPath = {
+    new JarFile(forgeJar).withCloseable { jar ->
+        jar.manifest.mainAttributes.getValue('Class-Path').trim().split(/\s+/).toList()
+    }
+}
+
+tasks.register('stageVaporDependencies') {
+    group = 'build'
+    description = 'Prepare the jars embedded in the Vapor server.'
+    dependsOn tasks.named('buildForgeSources')
+    inputs.file forgeJar
+
+    doLast {
+        def destination = embeddedRuntime.get().asFile
+        destination.mkdirs()
+        def vanilla = new File(destination, vanillaName)
+        def verifyVanilla = { File jar ->
+            jar.isFile() && MessageDigest.getInstance('SHA-1').digest(jar.bytes).encodeHex().toString() == vanillaSha1
+        }
+        if (!verifyVanilla(vanilla)) {
+            def temporary = File.createTempFile('minecraft-server-', '.jar', destination)
+            try {
+                def connection = new URL("https://launcher.mojang.com/v1/objects/${vanillaSha1}/server.jar").openConnection()
+                connection.connectTimeout = 15000
+                connection.readTimeout = 30000
+                connection.inputStream.withCloseable { input ->
+                    temporary.withOutputStream { output -> output << input }
+                }
+                if (!verifyVanilla(temporary)) {
+                    throw new GradleException('Minecraft server download failed its expected checksum.')
+                }
+                java.nio.file.Files.move(temporary.toPath(), vanilla.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                temporary.delete()
+            }
+        }
+
+        def libraryPaths = forgeClassPath().findAll { it.startsWith('libraries/') }
+        def requests = libraryPaths.collect { path ->
+            def parts = path.split('/').toList()
+            def artifact = parts[-3]
+            def release = parts[-2]
+            def libraryGroup = parts[1..-4].join('.')
+            dependencies.create("${libraryGroup}:${artifact}:${release}")
+        }
+        def libraries = configurations.detachedConfiguration(*requests)
+        libraries.transitive = false
+        def resolved = libraries.resolve().collectEntries { [(it.name): it] }
+        libraryPaths.each { path ->
+            def target = new File(destination, path)
+            def library = resolved[target.name]
+            if (library == null) {
+                throw new GradleException("Missing Forge runtime library ${path}.")
+            }
+            target.parentFile.mkdirs()
+            java.nio.file.Files.copy(library.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        new File(destination, 'classpath.txt').setText(forgeClassPath().join('\n') + '\n', 'UTF-8')
+    }
+}
+
+tasks.register('buildVaporServer', Jar) {
+    group = 'build'
+    description = 'Build the launchable Forge-based Vapor server jar.'
+    dependsOn tasks.named('stageVaporDependencies'), tasks.named('classes'), tasks.named('paperRuntimeClasses')
+    archiveFileName = 'Vapor.jar'
+    destinationDirectory = serverDirectory
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    from(sourceSets.main.output)
+    from(sourceSets.paperRuntime.output)
+    from(embeddedRuntime) {
+        into 'META-INF/vapor-runtime'
+        include 'classpath.txt', vanillaName, 'libraries/**/*.jar'
+    }
+    from({ zipTree(paperApi) }) {
+        include 'org/bukkit/**', 'org/github/paperspigot/**', 'org/spigotmc/**', 'net/md_5/bungee/**'
+        include 'org/yaml/snakeyaml/**', 'org/json/simple/**', 'org/apache/commons/lang/**'
+        include 'com/avaje/ebean*/**', 'javax/persistence/**', 'META-INF/maven/org.github.paperspigot/paperspigot-api/**'
+    }
+    from(paperServerClasses) {
+        include 'org/bukkit/craftbukkit/scheduler/**'
+        include 'org/bukkit/craftbukkit/conversations/ConversationTracker.class'
+    }
+    from({ zipTree(forgeJar) }) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+    doFirst {
+        manifest.attributes(
+            'Main-Class': 'TurtleLover1.vapor.launch.VaporLauncher',
+            'TweakClass': 'cpw.mods.fml.common.launcher.FMLTweaker',
+            'Implementation-Title': 'Vapor',
+            'Implementation-Version': project.version
+        )
+    }
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('buildVaporServer')
+}

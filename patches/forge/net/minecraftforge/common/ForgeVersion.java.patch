@@ -1,0 +1,22 @@
+diff --git a/src/main/java/net/minecraftforge/common/ForgeVersion.java b/src/main/java/net/minecraftforge/common/ForgeVersion.java
+index dfa0376ab..a1c88bbc7 100644
+--- a/src/main/java/net/minecraftforge/common/ForgeVersion.java
++++ b/src/main/java/net/minecraftforge/common/ForgeVersion.java
+@@ -25,7 +25,7 @@ public class ForgeVersion
+     //This number is incremented every time a interface changes or new major feature is added, and reset every Minecraft version
+     public static final int revisionVersion = 4;
+     //This number is incremented every time Jenkins builds Forge, and never reset. Should always be 0 in the repo code.
+-    public static final int buildVersion    = 0;
++    public static final int buildVersion    = 1614; // Vapor pins the Forge 1614 source tree.
+ 
+     private static Status status = PENDING;
+     private static String target = null;
+@@ -86,7 +86,7 @@ public class ForgeVersion
+             {
+                 try
+                 {
+-                    URL url = new URL("http://files.minecraftforge.net/maven/net/minecraftforge/forge/promotions_slim.json");
++                    URL url = new URL("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json");
+                     InputStream con = url.openStream();
+                     String data = new String(ByteStreams.toByteArray(con));
+                     con.close();

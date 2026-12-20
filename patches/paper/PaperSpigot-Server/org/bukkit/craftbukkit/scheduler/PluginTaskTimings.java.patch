@@ -1,0 +1,51 @@
+diff --git a/src/main/java/org/bukkit/craftbukkit/scheduler/PluginTaskTimings.java b/src/main/java/org/bukkit/craftbukkit/scheduler/PluginTaskTimings.java
+new file mode 100644
+index 00000000..c70e809e
+--- /dev/null
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/PluginTaskTimings.java
+@@ -0,0 +1,45 @@
++package org.bukkit.craftbukkit.scheduler;
++
++import java.util.HashMap;
++import org.bukkit.plugin.java.JavaPluginLoader;
++import org.bukkit.scheduler.BukkitTask;
++import org.spigotmc.CustomTimingsHandler;
++
++/** Scheduler timings shared by Paper and the Forge-backed runtime. */
++public final class PluginTaskTimings {
++    public static final CustomTimingsHandler SYNC_TASKS = new CustomTimingsHandler(
++        "** Scheduler - Sync Tasks", JavaPluginLoader.pluginParentTimer);
++    public static final HashMap<String, CustomTimingsHandler> TASK_TIMINGS = new HashMap<String, CustomTimingsHandler>();
++
++    private PluginTaskTimings() {}
++
++    public static CustomTimingsHandler getPluginTaskTimings(BukkitTask task, long period) {
++        if (!task.isSync()) {
++            return null;
++        }
++        String plugin;
++        final CraftTask ctask = (CraftTask) task;
++
++        if (task.getOwner() != null) {
++            plugin = task.getOwner().getDescription().getFullName();
++        } else if (ctask.timingName != null) {
++            plugin = "CraftScheduler";
++        } else {
++            plugin = "Unknown";
++        }
++        String taskname = ctask.getTaskName();
++
++        String name = "Task: " + plugin + " Runnable: " + taskname;
++        if (period > 0) {
++            name += "(interval:" + period +")";
++        } else {
++            name += "(Single)";
++        }
++        CustomTimingsHandler result = TASK_TIMINGS.get(name);
++        if (result == null) {
++            result = new CustomTimingsHandler(name, SYNC_TASKS);
++            TASK_TIMINGS.put(name, result);
++        }
++        return result;
++    }
++}

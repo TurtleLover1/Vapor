@@ -1,6 +1,7 @@
 package TurtleLover1.vapor;
 
 import java.util.List;
+import java.util.ServiceLoader;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class VaporBridge {
@@ -8,6 +9,7 @@ public final class VaporBridge {
 
     private final List<VaporLifecycleListener> listeners = new CopyOnWriteArrayList<VaporLifecycleListener>();
     private VaporLifecycle lifecycle = VaporLifecycle.CREATED;
+    private boolean servicesLoaded;
 
     private VaporBridge() {
     }
@@ -48,7 +50,21 @@ public final class VaporBridge {
     }
 
     public void onStarted(Object server) {
+        if (getLifecycle() == VaporLifecycle.STARTED) {
+            return;
+        }
+        loadServices();
         transition(VaporLifecycle.STARTED, server);
+    }
+
+    private synchronized void loadServices() {
+        if (!servicesLoaded) {
+            for (VaporLifecycleListener service : ServiceLoader.load(
+                    VaporLifecycleListener.class, VaporBridge.class.getClassLoader())) {
+                register(service);
+            }
+            servicesLoaded = true;
+        }
     }
 
     public void onStopping(Object server) {
@@ -70,6 +86,7 @@ public final class VaporBridge {
 
     public synchronized void resetForTesting() {
         lifecycle = VaporLifecycle.CREATED;
+        servicesLoaded = false;
         listeners.clear();
     }
 }

@@ -1,0 +1,66 @@
+diff --git a/src/main/java/org/bukkit/craftbukkit/SpigotTimings.java b/src/main/java/org/bukkit/craftbukkit/SpigotTimings.java
+index 41d2d87e..22bbba40 100644
+--- a/src/main/java/org/bukkit/craftbukkit/SpigotTimings.java
++++ b/src/main/java/org/bukkit/craftbukkit/SpigotTimings.java
+@@ -9,7 +9,7 @@ import org.bukkit.scheduler.BukkitTask;
+ import java.util.HashMap;
+ import java.util.Map;
+ 
+-import org.bukkit.craftbukkit.scheduler.CraftTask;
++import org.bukkit.craftbukkit.scheduler.PluginTaskTimings;
+ 
+ public class SpigotTimings {
+ 
+@@ -35,7 +35,7 @@ public class SpigotTimings {
+     public static final CustomTimingsHandler timerEntityTickRest = new CustomTimingsHandler("** livingEntityTickRest");
+ 
+     public static final CustomTimingsHandler processQueueTimer = new CustomTimingsHandler("processQueue");
+-    public static final CustomTimingsHandler schedulerSyncTimer = new CustomTimingsHandler("** Scheduler - Sync Tasks", JavaPluginLoader.pluginParentTimer);
++    public static final CustomTimingsHandler schedulerSyncTimer = PluginTaskTimings.SYNC_TASKS;
+ 
+     public static final CustomTimingsHandler playerCommandTimer = new CustomTimingsHandler("** playerCommand");
+ 
+@@ -44,7 +44,7 @@ public class SpigotTimings {
+ 
+     public static final HashMap<String, CustomTimingsHandler> entityTypeTimingMap = new HashMap<String, CustomTimingsHandler>();
+     public static final HashMap<String, CustomTimingsHandler> tileEntityTypeTimingMap = new HashMap<String, CustomTimingsHandler>();
+-    public static final HashMap<String, CustomTimingsHandler> pluginTaskTimingMap = new HashMap<String, CustomTimingsHandler>();
++    public static final HashMap<String, CustomTimingsHandler> pluginTaskTimingMap = PluginTaskTimings.TASK_TIMINGS;
+ 
+     /**
+      * Gets a timer associated with a plugins tasks.
+@@ -53,33 +53,7 @@ public class SpigotTimings {
+      * @return
+      */
+     public static CustomTimingsHandler getPluginTaskTimings(BukkitTask task, long period) {
+-        if (!task.isSync()) {
+-            return null;
+-        }
+-        String plugin;
+-        final CraftTask ctask = (CraftTask) task;
+-
+-        if (task.getOwner() != null) {
+-            plugin = task.getOwner().getDescription().getFullName();
+-        } else if (ctask.timingName != null) {
+-            plugin = "CraftScheduler";
+-        } else {
+-            plugin = "Unknown";
+-        }
+-        String taskname = ctask.getTaskName();
+-
+-        String name = "Task: " + plugin + " Runnable: " + taskname;
+-        if (period > 0) {
+-            name += "(interval:" + period +")";
+-        } else {
+-            name += "(Single)";
+-        }
+-        CustomTimingsHandler result = pluginTaskTimingMap.get(name);
+-        if (result == null) {
+-            result = new CustomTimingsHandler(name, SpigotTimings.schedulerSyncTimer);
+-            pluginTaskTimingMap.put(name, result);
+-        }
+-        return result;
++        return PluginTaskTimings.getPluginTaskTimings(task, period);
+     }
+ 
+     /**

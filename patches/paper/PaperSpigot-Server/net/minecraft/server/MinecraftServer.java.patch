@@ -1,0 +1,53 @@
+diff --git a/src/main/java/net/minecraft/server/MinecraftServer.java b/src/main/java/net/minecraft/server/MinecraftServer.java
+index a9b7d5c4..35a89c8a 100644
+--- a/src/main/java/net/minecraft/server/MinecraftServer.java
++++ b/src/main/java/net/minecraft/server/MinecraftServer.java
+@@ -381,6 +381,9 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+ 
+     public void stop() throws ExceptionWorldConflict { // CraftBukkit - added throws
+         if (!this.M) {
++            // Vapor start - publish the server lifecycle transition
++            notifyVaporBridge("onStopping", this);
++            // Vapor end
+             i.info("Stopping server");
+             // CraftBukkit start
+             if (this.server != null) {
+@@ -489,9 +492,28 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+     }
+     // PaperSpigot End
+  
++    // Vapor start - allow independent upstream builds
++    protected static void notifyVaporBridge(String methodName, Object server) {
++        try {
++            Class<?> type = Class.forName("TurtleLover1.vapor.VaporBridge");
++            Object bridge = type.getMethod("getInstance").invoke(null);
++            type.getMethod(methodName, Object.class).invoke(bridge, server);
++        } catch (ClassNotFoundException ignored) {
++            // Standalone builds do not carry the Vapor bridge.
++        } catch (java.lang.reflect.InvocationTargetException e) {
++            throw new IllegalStateException("Vapor lifecycle failed at " + methodName, e.getCause());
++        } catch (ReflectiveOperationException e) {
++            throw new IllegalStateException("Vapor lifecycle is incompatible at " + methodName, e);
++        }
++    }
++    // Vapor end
++
+     public void run() {
+         try {
+             if (this.init()) {
++                // Vapor start - publish the server lifecycle transition
++                notifyVaporBridge("onStarted", this);
++                // Vapor end
+                 long i = ar();
+                 long j = 0L;
+ 
+@@ -582,6 +604,9 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IMo
+             try {
+                 org.spigotmc.WatchdogThread.doStop();
+                 this.stop();
++                // Vapor start - publish the server lifecycle transition
++                notifyVaporBridge("onStopped", this);
++                // Vapor end
+                 this.isStopped = true;
+             } catch (Throwable throwable1) {
+                 i.error("Exception stopping the server", throwable1);

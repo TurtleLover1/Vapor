@@ -1,0 +1,18 @@
+diff --git a/src/main/java/net/minecraft/server/DedicatedServer.java b/src/main/java/net/minecraft/server/DedicatedServer.java
+index 38b76ba6..8d1fefb2 100644
+--- a/src/main/java/net/minecraft/server/DedicatedServer.java
++++ b/src/main/java/net/minecraft/server/DedicatedServer.java
+@@ -166,7 +166,13 @@ public class DedicatedServer extends MinecraftServer implements IMinecraftServer
+ 
+             // Spigot Start - Move DedicatedPlayerList up and bring plugin loading from CraftServer to here
+             // this.a((PlayerList) (new DedicatedPlayerList(this))); // CraftBukkit
++            // Vapor start - publish the server lifecycle transition
++            notifyVaporBridge("onBukkitLoading", this);
++            // Vapor end
+             server.loadPlugins();
++            // Vapor start - publish the server lifecycle transition
++            notifyVaporBridge("onStarting", this);
++            // Vapor end
+             server.enablePlugins(org.bukkit.plugin.PluginLoadOrder.STARTUP);
+             // Spigot End
+ 

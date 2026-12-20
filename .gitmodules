@@ -1,7 +1,7 @@
-[submodule "upstream/spigot"]
-	path = upstream/spigot
-	url = https://hub.spigotmc.org/stash/scm/spigot/spigot.git
-	branch = version/1.8
+[submodule "upstream/paper"]
+	path = upstream/paper
+	url = https://github.com/PaperMC/Paper-1.7.git
+	shallow = true
 [submodule "upstream/forge"]
 	path = upstream/forge
 	url = https://github.com/MinecraftForge/MinecraftForge.git

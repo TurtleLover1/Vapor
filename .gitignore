@@ -1,6 +1,4 @@
+/.idea
 /build/
 /.gradle/
-/upstream/spigot/Spigot-API/
-/upstream/spigot/Spigot-Server/
-/upstream/forge/build/
 /run/
